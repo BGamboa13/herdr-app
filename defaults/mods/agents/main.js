@@ -1,4 +1,4 @@
-// Agents in grouped or priority views; parents take their most urgent sub-agent's place.
+// Agents in grouped or priority views; a parent keeps its own place and its sub-agents nest under it.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -238,10 +238,10 @@ export default class Agents extends View {
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
-    // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
-    const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
-    const rankOf = (a) => urgency.get(a.address);
+    // A child's state never moves its parent: the row keeps its own section and the fold carries the kid signal (its
+    // count, coloured by the most urgent one, and the "!" each sub-row draws). Ranking a parent by its most urgent
+    // child put the same workspace on screen twice and moved every other row under the CEO's cursor (2026-12-04).
+    const rankOf = (a) => this.rank(a);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);

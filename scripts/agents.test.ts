@@ -282,6 +282,34 @@ test("a kept sub-agent keeps its own done status; a pane-less one stays idle", (
   expect(kidStatus({ address: "t4", status: "working" }, listed)).toBe("working");
 });
 
+// The CEO's bug (2026-12-04): a child's state moved its parent's row into the child's section, so the same workspace
+// showed twice and every other row shifted under his cursor. A parent keeps its own section; the fold carries the kid
+// signal (its count, coloured by the most urgent one).
+function sectionOf(ids: string[], rowId: string): string | null {
+  const at = ids.indexOf(rowId);
+  for (let i = at - 1; i >= 0; i--) if (ids[i].startsWith("sec-") || ids[i].startsWith("sp-")) return ids[i];
+  return null;
+}
+
+for (const sort of ["priority", "grouped"]) test(`${sort}: a child's state never moves its parent's row`, () => {
+  const quiet = keptRender(sort, { statuses: { t1: "working", t3: "idle" }, others: ["t5"] });
+  const loud = keptRender(sort, { statuses: { t1: "working", t3: "blocked" }, others: ["t5"] });
+  const before = sectionOf(quiet.ids, "ag-t1");
+  expect(before).not.toBeNull();
+  expect(sectionOf(loud.ids, "ag-t1")).toBe(before);
+  // Still one row for the parent, and the child shows under it, never as a row of its own.
+  expect(loud.ids.filter((id) => id === "ag-t1")).toHaveLength(1);
+  expect(loud.ids).toContain("sub-t3");
+  expect(loud.ids).not.toContain("ag-t3");
+});
+
+test("priority: a blocked child leaves its working parent in Working", () => {
+  const { ids } = keptRender("priority", { statuses: { t1: "working", t3: "blocked" }, others: ["t5"] });
+  expect(sectionOf(ids, "ag-t1")).toBe("sec-2");
+  expect(sectionOf(ids, "ag-t5")).toBe("sec-2");
+  expect(ids).toContain("sub-t3");
+});
+
 for (const width of [268, 44]) test(`the focused agent's row is marked as selected ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
   const program = { name: "Claude", key: "claude", agent: true };
   const list = ["t1", "t2"].map((address, i) => ({
