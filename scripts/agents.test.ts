@@ -304,10 +304,24 @@ for (const sort of ["priority", "grouped"]) test(`${sort}: a child's state never
 });
 
 test("priority: a blocked child leaves its working parent in Working", () => {
-  const { ids } = keptRender("priority", { statuses: { t1: "working", t3: "blocked" }, others: ["t5"] });
+  const { ids, texts } = keptRender("priority", { statuses: { t1: "working", t3: "blocked" }, others: ["t5"] });
   expect(sectionOf(ids, "ag-t1")).toBe("sec-2");
   expect(sectionOf(ids, "ag-t5")).toBe("sec-2");
   expect(ids).toContain("sub-t3");
+  // Its own section, with its parent's name beside it, and the counts of both sections.
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-4");
+  expect(texts.get("sub-t3")).toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
+  expect(texts.get("sec-4")).toContain("1");
+});
+
+test("priority: a working child of an idle parent sits in Working with its parent's name, while its parent stays in Idle", () => {
+  const { ids, texts } = keptRender("priority", { statuses: { t1: "idle", t3: "working" }, others: ["t5"] });
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-2");
+  expect(sectionOf(ids, "ag-t1")).toBe("sec-1");
+  expect(texts.get("sub-t3")).toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
+  expect(texts.get("sec-1")).toContain("1");
 });
 
 // The CEO's second report (2026-12-08): only the agents that are working belong under Working, so a child whose own
