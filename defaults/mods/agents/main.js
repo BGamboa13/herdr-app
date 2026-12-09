@@ -1,4 +1,5 @@
-// Agents in grouped or priority views; a parent keeps its own place and its sub-agents nest under it.
+// Agents in grouped or priority views; a parent keeps its own place and its sub-agents nest under it, except one
+// whose own status ranks apart: that child keeps the section its status names.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -182,7 +183,8 @@ export default class Agents extends View {
     });
   }
 
-  subRow(t, s, shown, compact) {
+  // `parent`: a child that keeps a section of its own says whose child it is, dim, after its name.
+  subRow(t, s, shown, compact, parent) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
@@ -205,6 +207,7 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .when(Boolean(parent), el => el.child(div().ml(4).flex_none().text_size(11).text_color(t.dim).child(`\u00b7 ${parent}`)))
       .child(this.status(t, { status: st }, compact));
   }
 
@@ -248,8 +251,21 @@ export default class Agents extends View {
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
+    // A child whose own status ranks apart from its parent's keeps the section its status names, drawn by the
+    // same sub-row with the parent's name beside it; one of the parent's own rank stays nested under it. Only the
+    // nested ones are the parent's fold and tree lines (2026-12-08).
+    const kidRank = (s) => RANK[kidStatus(s.t, this.listed)] ?? RANK.idle;
+    const kids = new Map(list.map((a) => {
+      const tree = collapsed ? [] : this.tree(all, a.address);
+      const rank = rankOf(a) || RANK.idle;
+      if (!byPriority || a.pinned) return [a.address, { nested: tree, strays: [] }];
+      return [a.address, {
+        nested: tree.filter((s) => kidRank(s) === rank),
+        strays: tree.filter((s) => kidRank(s) !== rank).map((s) => ({ s, rank: kidRank(s), parent: a })),
+      }];
+    }));
     const withKids = (a, i) => {
-      const subs = collapsed ? [] : this.tree(all, a.address);
+      const subs = kids.get(a.address)?.nested ?? [];
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
       return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
@@ -293,6 +309,9 @@ export default class Agents extends View {
       return [a.address, tab ? title(many ? { ...tab, named: false } : tab, many ? a : leads.get(a.tab)) : (a.title || a.program?.name || "")];
     }));
     const label = (a) => labels.get(a.address);
+    // The name a row shows when it has no space header above it: priority and pinned rows name their space, and a
+    // child that keeps a section of its own names the parent it belongs to.
+    const nameOf = (a) => a.space_name || label(a);
     const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
     const seen = {};
     for (const a of list) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
@@ -344,7 +363,7 @@ export default class Agents extends View {
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
-      const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const name = full ? nameOf(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
@@ -380,12 +399,28 @@ export default class Agents extends View {
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
-    const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
+    // Sections go by rank, not by neighbour: a stray child's rank can open one
+    // that no top-level agent reaches.
+    const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned, strays: [] }] : [];
+    const section = (r) => ({ id: `sec-${r}`, label: SECTION[r], status: SECTION_STATUS[r], members: [], strays: [] });
+    const sections = new Map();
     for (const a of rest) {
+      if (!byPriority) {
+        const id = `sp-${a.space}`;
+        if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
+        else groups.push({ id, label: a.space_name || "", status: null, members: [a], strays: [] });
+        continue;
+      }
       const r = rankOf(a) || RANK.idle;
-      const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
-      if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
-      else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
+      if (!sections.has(r)) sections.set(r, section(r));
+      sections.get(r).members.push(a);
+    }
+    if (byPriority) {
+      for (const a of rest) for (const stray of kids.get(a.address).strays) {
+        if (!sections.has(stray.rank)) sections.set(stray.rank, section(stray.rank));
+        sections.get(stray.rank).strays.push(stray);
+      }
+      for (const r of [...sections.keys()].sort((x, y) => y - x)) groups.push(sections.get(r));
     }
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
@@ -409,7 +444,7 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length + g.strays.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
@@ -417,7 +452,10 @@ export default class Agents extends View {
     };
     const rows = collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : [
+        ...g.members.flatMap(withKids),
+        ...g.strays.map((s) => this.subRow(t, s.s, shown, byPriority, nameOf(s.parent))),
+      ])]);
 
     return v_flex()
       .size_full()
