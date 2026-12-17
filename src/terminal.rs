@@ -3332,18 +3332,33 @@ mod tests {
         cx.update(|_, app| assert_eq!(app.read_from_clipboard().unwrap().text().as_deref(), Some("find needle")));
     }
 
-    #[gpui::test]
-    fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut gpui::TestAppContext) {
-        use gpui::*;
+    /// The clipboard key tests' window: the shipped keys installed, and a root
+    /// that does what `src/window.rs` does for `terminal.copy` (copy and clear
+    /// with a selection, else the key reaches the program, #216) and paste.
+    mod clipboard {
+        use gpui::prelude::*;
+        use gpui::{Context, Entity, IntoElement, Render, Window, div};
 
-        struct Root(Entity<super::TerminalView>);
+        pub(super) struct Root(pub Entity<super::super::TerminalView>);
+
         impl Render for Root {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 div().key_context("Herdr").size_full()
                     .on_action(cx.listener(|this, action: &gpui_shell::action::ShellAction, _, cx| {
                         match action.id() {
                             "terminal.paste" => this.0.update(cx, |terminal, cx| terminal.paste(cx)),
-                            "terminal.copy" => { this.0.update(cx, |terminal, cx| terminal.copy(cx)); }
+                            "terminal.copy" => {
+                                let copied = this.0.update(cx, |terminal, cx| {
+                                    if !terminal.copy(cx) {
+                                        return false;
+                                    }
+                                    terminal.clear_selection(cx);
+                                    true
+                                });
+                                if !copied {
+                                    cx.propagate();
+                                }
+                            }
                             _ => cx.propagate(),
                         }
                     }))
@@ -3351,12 +3366,23 @@ mod tests {
             }
         }
 
-        cx.update(gpui_base::init);
-        let bindings = crate::keys::parse(crate::keys::DEFAULTS).expect("shipped keys parse");
-        cx.update(|app| crate::keys::install(bindings, app));
-        let (root, cx) = cx.add_window_view(|_, cx| {
-            Root(cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx)))
-        });
+        pub(super) fn root(
+            cx: &mut gpui::TestAppContext,
+        ) -> (Entity<Root>, &mut gpui::VisualTestContext) {
+            cx.update(gpui_base::init);
+            let bindings = crate::keys::parse(crate::keys::DEFAULTS).expect("shipped keys parse");
+            cx.update(|app| crate::keys::install(bindings, app));
+            cx.add_window_view(|_, cx| {
+                Root(cx.new(|cx| super::super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx)))
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        let (root, cx) = clipboard::root(cx);
         cx.run_until_parked();
         let aliases: &[(&str, &str)] = if cfg!(target_os = "macos") {
             &[("cmd-v", "cmd-c")]
@@ -3385,6 +3411,43 @@ mod tests {
             cx.update(|_, app| assert_eq!(app.read_from_clipboard().unwrap().text().as_deref(), Some("needle"), "{copy}"));
             root.read_with(cx, |root, cx| assert!(root.0.read(cx).typed_at.get().is_none(), "{copy} sent terminal input"));
         }
+    }
+
+    /// Ctrl+C copies a selection and never sends it to the program as well; with
+    /// nothing selected the key is the program's, so it still interrupts.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn ctrl_c_copies_a_selection_and_interrupts_without_one(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        let (root, cx) = clipboard::root(cx);
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            app.write_to_clipboard(ClipboardItem::new_string("untouched".into()));
+            root.update(app, |root, app| {
+                root.0.update(app, |terminal, cx| {
+                    terminal.grid.borrow_mut().vt.write(b"hello world\r\nsecond line");
+                    terminal.selection_command("terminal.select", &serde_json::json!({"at": {"row": 1, "col": 0}, "mode": "line"}), cx).unwrap();
+                    terminal.focus_handle().focus(window, cx);
+                });
+            });
+        });
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("ctrl-c");
+        cx.run_until_parked();
+        cx.update(|_, app| assert_eq!(app.read_from_clipboard().unwrap().text().as_deref(), Some("second line"), "ctrl-c did not copy the selection"));
+        root.read_with(cx, |root, cx| {
+            let terminal = root.0.read(cx);
+            assert!(terminal.typed_at.get().is_none(), "ctrl-c sent the selection to the program as well");
+            assert!(terminal.selection().is_none(), "ctrl-c kept the copied selection");
+        });
+
+        cx.update(|_, app| app.write_to_clipboard(ClipboardItem::new_string("untouched".into())));
+        cx.simulate_keystrokes("ctrl-c");
+        cx.run_until_parked();
+        cx.update(|_, app| assert_eq!(app.read_from_clipboard().unwrap().text().as_deref(), Some("untouched"), "ctrl-c without a selection must not copy"));
+        root.read_with(cx, |root, cx| assert!(root.0.read(cx).typed_at.get().is_some(), "ctrl-c without a selection must reach the program"));
     }
 
     #[gpui::test]
