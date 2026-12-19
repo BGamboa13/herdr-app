@@ -745,7 +745,9 @@ shortcuts must then be added by hand.
   ctrl+z and ctrl+[ (Escape); ctrl+alt is AltGr on Windows; option+digits
   and letters type characters on many Mac keyboards (`[`, `@`). Don't pick
   these on your own. If the person asks for one, bind it and tell them what
-  it takes from typing.
+  it takes from typing. Herdr binds ctrl+c itself on Linux and Windows: it
+  copies a selection and reaches the program when nothing is selected, so
+  reusing it takes both the copy and the interrupt away.
 - Windows AltGr and dead-key compositions type text in terminals. macOS
   dead keys compose accents through native text input; Option keeps its
   keyboard-layout characters rather than acting as Alt.
@@ -1053,12 +1055,15 @@ What's about the user, never a look:
   Clipboard reads (`?`) are never allowed.
 - `copy_on_select`: copy a mouse selection to the clipboard on release (default
   `true`). Set `false` to leave the clipboard untouched while keeping the selection
-  visible; `terminal.copy` (Cmd+C/Ctrl+Shift+C) still copies it. Where Linux
-  supports PRIMARY, terminal selections set it independently of this setting
-  and middle-click pastes it. On Wayland without PRIMARY support, middle-click
-  pastes clipboard text. Middle-click pastes the clipboard on Windows and does
-  nothing on macOS. Programs that capture the mouse still receive middle-clicks.
-  Hold Shift while dragging in programs that capture the mouse.
+  visible; `terminal.copy` still copies it: Ctrl+C on Linux and Windows (a
+  selection only, so a plain Ctrl+C without one still interrupts the program),
+  and Cmd+C or Ctrl+Shift+C on macOS, plus Ctrl+Insert where it exists. Where
+  Linux supports PRIMARY, terminal selections set it independently of this
+  setting and middle-click pastes it. On Wayland without PRIMARY support,
+  middle-click pastes clipboard text. Middle-click pastes the clipboard on
+  Windows and does nothing on macOS. Programs that capture the mouse still
+  receive middle-clicks. Hold Shift while dragging in programs that capture the
+  mouse.
 - `pane_scrollbars`: `false` hides the scroll position thumb at a terminal
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and
