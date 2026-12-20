@@ -304,10 +304,56 @@ for (const sort of ["priority", "grouped"]) test(`${sort}: a child's state never
 });
 
 test("priority: a blocked child leaves its working parent in Working", () => {
-  const { ids } = keptRender("priority", { statuses: { t1: "working", t3: "blocked" }, others: ["t5"] });
+  const { ids, texts } = keptRender("priority", { statuses: { t1: "working", t3: "blocked" }, others: ["t5"] });
   expect(sectionOf(ids, "ag-t1")).toBe("sec-2");
   expect(sectionOf(ids, "ag-t5")).toBe("sec-2");
   expect(ids).toContain("sub-t3");
+  // Its own section, with its parent's name beside it, and the counts of both sections.
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-4");
+  expect(texts.get("sub-t3")).toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
+  expect(texts.get("sec-4")).toContain("1");
+});
+
+test("priority: a working child of an idle parent sits in Working with its parent's name, while its parent stays in Idle", () => {
+  const { ids, texts } = keptRender("priority", { statuses: { t1: "idle", t3: "working" }, others: ["t5"] });
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-2");
+  expect(sectionOf(ids, "ag-t1")).toBe("sec-1");
+  expect(texts.get("sub-t3")).toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
+  expect(texts.get("sec-1")).toContain("1");
+});
+
+// The CEO's second report (2026-12-08): only the agents that are working belong under Working, so a child whose own
+// status ranks apart from its parent's keeps its own section, still drawn as the parent's child.
+test("priority: a kept done child sits in Done with its parent's name, while its parent stays in Working", () => {
+  const { ids, clicks, writes, texts } = keptRender("priority", { statuses: { t1: "working", t3: "done" }, others: ["t5"] });
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-3");
+  expect(sectionOf(ids, "ag-t1")).toBe("sec-2");
+  expect(ids).not.toContain("ag-t3");
+  expect(texts.get("sub-t3")).toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
+  expect(texts.get("sec-3")).toContain("1");
+  // It keeps its own row's id and click, wherever it sits.
+  clicks.get("sub-t3")!();
+  expect(writes).toContainEqual(["pane.focus", { terminal: "t3" }]);
+});
+
+test("priority: a pane-less done child sits in Idle, and only its siblings are counted", () => {
+  const { ids, texts } = keptRender("priority", { statuses: { t1: "working", t3: "done" }, others: ["t5"], kept: [], paneless: [{ address: "t3", parent: "t1" }] });
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-1");
+  expect(sectionOf(ids, "ag-t1")).toBe("sec-2");
+  expect(texts.get("sub-t3")).toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
+  expect(texts.get("sec-1")).toContain("1");
+});
+
+test("priority: a child of its parent's own rank stays nested under it, without the parent's name", () => {
+  const { ids, texts } = keptRender("priority", { statuses: { t1: "working", t3: "working" }, others: ["t5"] });
+  expect(ids.indexOf("sub-t3")).toBeGreaterThan(ids.indexOf("ag-t1"));
+  expect(sectionOf(ids, "sub-t3")).toBe("sec-2");
+  expect(texts.get("sub-t3")).not.toContain("Project");
+  expect(texts.get("sec-2")).toContain("2");
 });
 
 for (const width of [268, 44]) test(`the focused agent's row is marked as selected ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
